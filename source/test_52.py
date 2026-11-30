@@ -57,6 +57,36 @@ class Combat52Tests(unittest.TestCase):
                 json.loads((base / "config.json").read_text(encoding="utf-8")), defaults
             )
 
+    def test_unknown_diagnostic_presses_escape_once_until_known_state_returns(self):
+        engine = self.make_engine()
+        pressed = []
+        engine.window = type("WindowStub", (), {"key_tap": lambda _self, key: pressed.append(key) or True})()
+        engine.unknown_escape_sent = False
+        engine.last_action = 0.0
+        engine.detected_state = ""
+        engine.detected_state_hits = 0
+
+        self.assertTrue(engine._dismiss_unknown_screen_once(10.0))
+        self.assertFalse(engine._dismiss_unknown_screen_once(15.0))
+        self.assertEqual(pressed, ["esc"])
+
+        engine._state_confirmed("in_game")
+        self.assertTrue(engine._dismiss_unknown_screen_once(20.0))
+        self.assertEqual(pressed, ["esc", "esc"])
+
+    def test_known_state_never_presses_escape_by_itself(self):
+        engine = self.make_engine()
+        pressed = []
+        engine.window = type("WindowStub", (), {"key_tap": lambda _self, key: pressed.append(key) or True})()
+        engine.unknown_escape_sent = False
+        engine.detected_state = ""
+        engine.detected_state_hits = 0
+
+        engine._state_confirmed("room")
+        engine._state_confirmed("hero_select")
+        engine._state_confirmed("in_game")
+        self.assertEqual(pressed, [])
+
     def test_health_bar_ratio(self):
         engine = self.make_engine()
         self.assertAlmostEqual(engine._self_health_ratio(frame_with_health(1.0)), 1.0, delta=0.03)

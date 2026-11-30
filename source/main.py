@@ -1874,6 +1874,7 @@ class BotEngine:
         self.room_wait_started = 0.0
         self.room_last_seen_at = 0.0
         self.last_unknown_diagnostic = 0.0
+        self.unknown_escape_sent = False
         self.town_social_armed = True
         self.guild_expedition_armed = True
         self.expedition_mode_armed = True
@@ -2096,6 +2097,7 @@ class BotEngine:
         self.room_wait_started = 0.0
         self.room_last_seen_at = 0.0
         self.last_unknown_diagnostic = 0.0
+        self.unknown_escape_sent = False
         self.town_social_armed = True
         self.guild_expedition_armed = True
         self.expedition_mode_armed = True
@@ -2270,12 +2272,27 @@ class BotEngine:
         return self._safe_click_point(point, name, button)
 
     def _state_confirmed(self, name: str) -> bool:
+        # ESC is allowed once per continuous unknown-screen episode. Seeing
+        # any recognized state rearms it for a later, separate episode.
+        if name != "unknown":
+            self.unknown_escape_sent = False
         if self.detected_state == name:
             self.detected_state_hits += 1
         else:
             self.detected_state = name
             self.detected_state_hits = 1
         return self.detected_state_hits >= int(self.config["safety"].get("state_confirm_frames", 2))
+
+    def _dismiss_unknown_screen_once(self, now: float) -> bool:
+        """Press ESC only when an unknown-screen diagnostic is emitted."""
+        if self.unknown_escape_sent:
+            return False
+        if not self.window.key_tap("esc"):
+            return False
+        self.unknown_escape_sent = True
+        self.last_action = now
+        self.log.warning("未知画面处理：已按一次 ESC；识别到正常界面前不再重复按键")
+        return True
 
     def _safe_click_point(self, point: list[int], label: str, button: str = "left", hold: float | None = None) -> bool:
         if not self.active.is_set() or self.permanently_stopped:
@@ -4257,6 +4274,7 @@ class BotEngine:
                             town_structure_score,
                             town_structure_required,
                         )
+                        self._dismiss_unknown_screen_once(now)
                         self.last_unknown_diagnostic = now
             except Exception:
                 self.log.error("状态循环异常：\n%s", traceback.format_exc())
